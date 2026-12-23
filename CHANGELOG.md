@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 1.1.26
+
+- Target Retail 12.1.7 (interface 120107); validated with mock regression tests, not in-game.
+- Include the existing repository license and exclude development tests from the runtime package.
+
 ## 1.1.25
 
 - Removed Slow Fall and Levitate from unconditional combat fallback actions. Both remain available through falling rescue only while falling outside combat; use a separate spell binding in combat.
