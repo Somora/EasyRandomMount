@@ -2,9 +2,10 @@
 ## Title: EasyRandomMount
 ## Notes: Smart random, repair, and auction house mount keybinds with falling rescue and blacklist support.
 ## Author: Somora
-## Version: 1.1.26
+## Version: 1.2.0
 ## Category: Collections
 ## SavedVariables: EasyRandomMountDB
+## SavedVariablesPerCharacter: EasyRandomMountCharDB
 
 Core.lua
 MountJournal.lua

@@ -22,6 +22,7 @@ local DEFAULTS = {
     lastMountID = nil,
     blacklistRevision = 0,
     blacklistedMounts = {},
+    mountGroups = {},
     falling = {
         { type = "spell", id = 130, name = "Slow Fall" },
         { type = "spell", id = 1706, name = "Levitate" },
@@ -593,6 +594,152 @@ local function RandomIndex(max)
     return random(max)
 end
 
+-- Only rank the existing contextual candidate pool; groups cannot bypass
+-- eligibility, favorites, water/flight or blacklist checks.
+function ERM:GetCharacterPreferences()
+    if type(EasyRandomMountCharDB) ~= "table" then EasyRandomMountCharDB = {} end
+    local db = EasyRandomMountCharDB
+    if type(db.zoneGroups) ~= "table" then db.zoneGroups = {} end
+    return db
+end
+
+function ERM:GetCurrentMapID()
+    if not C_Map or type(C_Map.GetBestMapForUnit) ~= "function" then return end
+    local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
+    if ok and (not issecretvalue or not issecretvalue(map)) and type(map) == "number"
+        and map > 0 and map % 1 == 0 then return map end
+end
+
+function ERM:GetEffectiveGroup()
+    local prefs = self:GetCharacterPreferences()
+    local map = self:GetCurrentMapID()
+    local name = (map and prefs.zoneGroups[map]) or prefs.group
+    local groups = self:GetDB().mountGroups
+    if type(name) == "string" and type(groups[name]) == "table" then
+        return name, groups[name]
+    end
+end
+
+function ERM:PickRandomMount(mounts)
+    local _, group = self:GetEffectiveGroup()
+    local candidates = mounts
+    if group then
+        local preferred = {}
+        for _,id in ipairs(mounts) do
+            if group[id] == true then preferred[#preferred+1] = id end
+        end
+        if #preferred > 0 then candidates = preferred end
+    end
+    if #candidates == 0 then return end
+    if self:GetCharacterPreferences().shuffle ~= true then
+        self.shuffleState = nil
+        return candidates[RandomIndex(#candidates)]
+    end
+    local state = self.shuffleState or {seen={}}
+    self.shuffleState = state
+    local unused = {}
+    local present = {}
+    for _,id in ipairs(candidates) do
+        if not present[id] then
+            present[id] = true
+            if not state.seen[id] then unused[#unused+1] = id end
+        end
+    end
+    -- Drop entries no longer eligible, but preserve progress among remaining
+    -- mounts when the game's candidate list or its order changes.
+    for id in pairs(state.seen) do
+        if not present[id] then state.seen[id] = nil end
+    end
+    if #unused == 0 then
+        state.seen = {}
+        for id in pairs(present) do unused[#unused+1] = id end
+    end
+    -- No consecutive repeat across pool changes or cycle boundaries when possible.
+    if #unused > 1 then
+        for i,id in ipairs(unused) do
+            if id == state.last then table.remove(unused,i); break end
+        end
+    end
+    local chosen = unused[RandomIndex(#unused)]
+    state.seen[chosen], state.last = true, chosen
+    return chosen
+end
+
+function ERM:SetShuffle(enabled)
+    self:GetCharacterPreferences().shuffle = enabled == true
+    self.shuffleState = nil
+end
+
+local function validGroupName(name)
+    return type(name) == "string" and #name <= 24 and name:match("^[a-z0-9_-]+$")
+        and name ~= "all" and name ~= "clear"
+end
+
+function ERM:GroupCommand(action, name, mountID)
+    local groups = self:GetDB().mountGroups
+    local prefs = self:GetCharacterPreferences()
+    name = type(name) == "string" and name:lower() or ""
+    local group = groups[name]
+    if action == "list" then
+        local names = {}
+        for n,g in pairs(groups) do
+            if validGroupName(n) and type(g) == "table" then names[#names+1] = n end
+        end
+        table.sort(names)
+        return true, #names > 0 and table.concat(names,", ") or "No mount groups."
+    end
+    if action == "use" or action == "zone" then
+        if name ~= "all" and name ~= "clear" and type(group) ~= "table" then
+            return false, "Choose an existing mount group, all, or clear."
+        end
+        if action == "use" then
+            if name == "clear" or name == "all" then prefs.group = nil else prefs.group = name end
+        else
+            local map = self:GetCurrentMapID()
+            if not map then return false, "Current map unavailable; no preference changed." end
+            if name == "clear" then prefs.zoneGroups[map] = nil else prefs.zoneGroups[map] = name end
+        end
+        return true, "Preference saved."
+    end
+    if not validGroupName(name) then return false,"Use a group name of 1-24 letters, numbers, - or _." end
+    if action == "create" then
+        if type(group) == "table" then return false,"Group already exists." end
+        local count = 0
+        for _ in pairs(groups) do count = count+1 end
+        if count >= 40 then return false,"Group limit reached (40)." end
+        groups[name] = {}
+        return true,"Created group "..name.."."
+    end
+    if type(group) ~= "table" then return false,"Group does not exist." end
+    if action == "delete" then
+        groups[name] = nil
+        if prefs.group == name then prefs.group = nil end
+        for map,n in pairs(prefs.zoneGroups) do if n == name then prefs.zoneGroups[map] = nil end end
+        return true,"Deleted group "..name.."."
+    end
+    if action == "show" then
+        local ids = {}
+        for id,v in pairs(group) do if v == true and type(id) == "number" then ids[#ids+1] = id end end
+        table.sort(ids)
+        local labels = {}
+        for _,id in ipairs(ids) do labels[#labels+1] = (self:GetMountName(id) or "Mount").." ("..id..")" end
+        return true, #labels > 0 and table.concat(labels,", ") or "Empty group."
+    end
+    mountID = tonumber(mountID)
+    if not mountID or mountID <= 0 or mountID % 1 ~= 0 or mountID > 2147483647 then
+        return false,"Enter a numeric mount ID."
+    end
+    if action == "add" then
+        if not self:GetMountName(mountID) then return false,"Mount ID not available." end
+        group[mountID] = true
+        return true,"Mount added."
+    elseif action == "remove" then
+        group[mountID] = nil
+        return true,"Mount removed."
+    end
+    return false,"Unknown group command."
+end
+
 local function NameMatchesPatterns(name, patterns)
     if not name then
         return false
@@ -879,7 +1026,7 @@ function ERM:SummonRandomMount()
         return
     end
 
-    local mountID = mounts[RandomIndex(#mounts)]
+    local mountID = self:PickRandomMount(mounts)
     self:GetDB().lastMountID = mountID
     C_MountJournal.SummonByID(mountID)
 end
@@ -1028,6 +1175,24 @@ SLASH_EASYRANDOMMOUNT1 = "/erm"
 SLASH_EASYRANDOMMOUNT2 = "/easyrandommount"
 SlashCmdList.EASYRANDOMMOUNT = function(input)
     input = (input or ""):lower()
+
+    if input == "shuffle" then
+        ERM:SetShuffle(not ERM:GetCharacterPreferences().shuffle)
+        ERM:Print("Shuffle: "..(ERM:GetCharacterPreferences().shuffle and "ON" or "OFF"))
+        if ERM.RefreshOptions then ERM:RefreshOptions() end
+        return
+    end
+    if input == "group" or input:match("^group%s") then
+        local action, name, id = input:match("^group%s+(%S+)%s*(%S*)%s*(%S*)%s*$")
+        if action then
+            local _,message = ERM:GroupCommand(action,name,id)
+            ERM:Print(message)
+            if ERM.RefreshOptions then ERM:RefreshOptions() end
+        else
+            ERM:Print("/erm group create|delete|show <name>, add|remove <name> <mountID>, use|zone <name|all|clear>, list")
+        end
+        return
+    end
 
     if input == "version" then
         local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version")

@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 1.2.0
+
+- Add optional per-character shuffle (exhaust eligible candidates before repeating; avoid immediate repeats).
+- Add account-wide named mount groups and per-character and current-map preferences with fallback.
+- Add Mount Groups settings page and group checkbox in Mount Journal for the effective group.
+- Keep existing favorite/blacklist/eligibility logic, service bindings and secure combat fallback.
+- Extend Lua 5.1 regressions; live Retail validation remains pending.
+
 ## Version 1.1.26
 
 - Target Retail 12.1.7 (interface 120107); validated with mock regression tests, not in-game.

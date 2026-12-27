@@ -31,7 +31,7 @@ function frameMethods:GetHeight() return 420 end
 function frameMethods:GetValue() return 0 end
 for _, name in ipairs({ 'RegisterForClicks', 'SetPoint', 'SetSize', 'SetWidth', 'SetHeight',
     'SetJustifyH', 'SetScrollChild', 'SetMinMaxValues', 'SetValueStep', 'SetObeyStepOnDrag',
-    'Hide', 'Show', 'SetShown', 'SetEnabled', 'EnableMouseWheel', 'SetVerticalScroll', 'SetValue' }) do
+    'Hide', 'Show', 'SetShown', 'SetEnabled', 'EnableMouseWheel', 'SetVerticalScroll', 'SetValue', 'SetAutoFocus', 'ClearFocus' }) do
     frameMethods[name] = function() end
 end
 CreateFrame = function(_, name) return newFrame(name) end
@@ -240,3 +240,87 @@ for _, data in ipairs({ { 'MAGE', 130 }, { 'PRIEST', 1706 } }) do
     combat = false
 end
 io.write('PASS: Mage/Priest falling rescue only outside combat; no combat auto-casts\n')
+
+-- Group selection is a preference inside the already legal contextual pool.
+local map = 77
+C_Map = {GetBestMapForUnit=function(unit) assert(unit=="player"); return map end}
+EasyRandomMountCharDB={}
+ERM:GetDB().preferFlyingMounts=false
+falling=false; swimming=false; submerged=false
+ERM:ClearMountCache()
+SlashCmdList.EASYRANDOMMOUNT("group create ocean")
+SlashCmdList.EASYRANDOMMOUNT("group add ocean 202")
+SlashCmdList.EASYRANDOMMOUNT("group use ocean")
+ERM:SummonRandomMount(); assert(lastSummon==202)
+SlashCmdList.EASYRANDOMMOUNT("group create sky")
+SlashCmdList.EASYRANDOMMOUNT("group add sky 101")
+SlashCmdList.EASYRANDOMMOUNT("group zone sky")
+ERM:SummonRandomMount(); assert(lastSummon==101)
+map=78
+ERM:SummonRandomMount(); assert(lastSummon==202)
+map=nil -- missing map falls back to character
+ERM:SummonRandomMount(); assert(lastSummon==202)
+assert(not ERM:GroupCommand("zone","sky"))
+map=secret
+assert(ERM:GetCurrentMapID()==nil)
+assert(not ERM:GroupCommand("zone","sky"))
+C_Map.GetBestMapForUnit=function() error("unavailable") end
+assert(ERM:GetCurrentMapID()==nil)
+C_Map.GetBestMapForUnit=function() return 77 end
+ERM:SetMountBlacklisted(101,true) -- group must not resurrect blacklisted candidates
+ERM:SummonRandomMount(); assert(lastSummon==202)
+ERM:SetMountBlacklisted(101,false)
+SlashCmdList.EASYRANDOMMOUNT("group zone clear")
+ERM:SummonRandomMount(); assert(lastSummon==202)
+local firstDB=EasyRandomMountCharDB
+EasyRandomMountCharDB={}
+assert(not ERM:GetEffectiveGroup(), "preference leaked across characters")
+EasyRandomMountCharDB=firstDB
+SlashCmdList.EASYRANDOMMOUNT("group zone all")
+assert(not ERM:GetEffectiveGroup())
+-- Shuffle exhausts the pool and avoids consecutive repeats across cycles;
+-- cache refresh and order changes do not discard cycle history.
+SlashCmdList.EASYRANDOMMOUNT("shuffle")
+assert(ERM:GetCharacterPreferences().shuffle)
+local first=ERM:PickRandomMount({101,202,303}); local second=ERM:PickRandomMount({303,101,202})
+ERM:ClearMountCache()
+local third=ERM:PickRandomMount({202,303,101})
+assert(first~=second and first~=third and second~=third)
+local new=ERM:PickRandomMount({101,202,303})
+assert(new~=third)
+assert(ERM:PickRandomMount({202})==202 and ERM:PickRandomMount({202})==202)
+-- Actual secure keybind still selects once and never performs a combat summon.
+local before=summons
+GetCVarBool=function() return false end
+for _,down in ipairs({true,false}) do
+    button.scripts.PreClick(button,'LeftButton',down)
+    button.scripts.OnClick(button,'LeftButton',down)
+    button.scripts.PostClick(button,'LeftButton',down)
+end
+assert(summons==before+1)
+combat=true
+before=summons
+ERM:SummonRandomMount(); assert(summons==before)
+combat=false
+-- Options page drives exactly the same group commands.
+ERM.groupsPanel.group:SetText("demo")
+ERM.groupsPanel.create.scripts.OnClick()
+ERM.groupsPanel.mount:SetText("101")
+ERM.groupsPanel.add.scripts.OnClick()
+ERM.groupsPanel.use.scripts.OnClick()
+ERM.groupsPanel.zoneClear.scripts.OnClick()
+assert(ERM:GetEffectiveGroup()=="demo")
+local groupCheck, groupToggle
+menuCallback(nil,{
+    CreateDivider=function() end,
+    CreateCheckbox=function(_,label,checked,callback)
+        if label:find("ERM group: demo",1,true) then groupCheck,groupToggle=checked,callback end
+    end,
+},7)
+assert(groupCheck and groupToggle and not groupCheck())
+groupToggle(); assert(groupCheck()); groupToggle(); assert(not groupCheck())
+ERM.groupsPanel.delete.scripts.OnClick()
+assert(ERM:GetDB().mountGroups.demo[101])
+StaticPopupDialogs.EASYRANDOMMOUNT_DELETE_GROUP.OnAccept()
+assert(not ERM:GetDB().mountGroups.demo)
+io.write("PASS: group UI/commands, per-character isolation, zone fallback, blacklist, shuffle cycles, secure keybind/combat\n")

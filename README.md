@@ -15,6 +15,7 @@ It can prefer flying mounts, use water mounts underwater, trigger falling rescue
 - Mount blacklist with options UI, slash commands, and Mount Journal right-click support.
 - Scrollable blacklist for larger mount collections.
 - Optional debug commands for support/testing.
+- Per-character shuffle option and named mount groups, with map-specific overrides.
 
 ## Setup
 
@@ -25,11 +26,12 @@ It can prefer flying mounts, use water mounts underwater, trigger falling rescue
 
 ## Options
 
-The settings are split into three pages:
+The settings are split into four pages:
 
 - `EasyRandomMount`: general mount behavior.
 - `EasyRandomMount > Falling`: falling rescue spell/item priority.
 - `EasyRandomMount > Blacklist`: mounts that should never be randomly selected.
+- `EasyRandomMount > Mount Groups`: shuffle, groups and character/zone preferences.
 
 ## Slash Commands
 
@@ -50,6 +52,16 @@ The settings are split into three pages:
 - `/erm blacklistlast` blacklists the last random mount.
 - `/erm unblacklist <mountID>` removes a mount from the blacklist.
 - `/erm debug` toggles support/debug commands.
+- `/erm shuffle` toggles shuffle for this character.
+- `/erm group create NAME`, `delete NAME`, `list`, `show NAME`, `add NAME ID`, `remove NAME ID`.
+- `/erm group use NAME` chooses a group for the character; `use clear` restores all mounts.
+- `/erm group zone NAME` chooses a group for the current map; `zone all` uses normal mounts here, and `zone clear` inherits the character preference.
+
+## Mount groups and shuffle
+
+Create a group in Mount Groups using a short name (letters, numbers, hyphens or underscores), then add mount IDs, or add your last-used mount. Choose **Prefer on character** to make it your character's default. Once a group is effective, the Mount Journal right-click menu can add/remove members directly. **Prefer in this zone** saves a map-specific override affecting this character alone. **Use all in this zone** overrides the character setting; **Clear zone** restores the inherited preference. Groups are account-wide; assignments and shuffle are per-character. An unavailable map falls back to the character preference. An empty, deleted or context-ineligible group falls back to normal eligible mounts. A group never overrides blacklist, usable mount checks, favorite mode or flight/water preferences.
+
+Shuffle chooses without replacement among the currently eligible mount IDs, tracking them until exhausted and avoiding consecutive repeats where possible. If eligibility changes, overlapping candidates preserve history; newly eligible candidates may enter the current cycle. History is session-local and tracks attempted random summons, not server-confirmed mount casts. The service mount bindings and secure combat fallback are unchanged. Shuffle is off by default.
 
 ## Known Limitations
 
@@ -60,3 +72,5 @@ The settings are split into three pages:
 - The Mount Journal right-click menu includes an EasyRandomMount blacklist checkbox through Blizzard's menu extension API.
 - Combat fallback spells are prepared before combat. Slow Fall and Levitate are only selected while falling outside combat; automatic falling-only selection is unavailable during combat because WoW has no falling macro condition. Use a separate spell binding for falling rescue in combat. Combat option changes made during combat apply after combat ends.
 - If WoW marks the addon as out of date, run `/dump select(4, GetBuildInfo())` in chat and update `## Interface` in `EasyRandomMount.toc`.
+
+The zone preference uses the client’s Blizzard-authored [C_Map.GetBestMapForUnit contract](https://github.com/Gethe/wow-ui-source/blob/1b7e7107d1f403ecbffa334516e711861f8eb15e/Interface/AddOns/Blizzard_APIDocumentationGenerated/MapDocumentation.lua). Lua 5.1 mocks verify group settings, eligibility, keybind behavior and shuffle; live client layout, secure calls and actual map availability are not verified.

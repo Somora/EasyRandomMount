@@ -72,5 +72,18 @@ if Menu and Menu.ModifyMenu then
                 ERM:RefreshOptions()
             end
         end)
+        local groupName = ERM:GetEffectiveGroup()
+        if groupName then
+            rootDescription:CreateCheckbox("ERM group: "..groupName.." (ID "..mountID..")", function()
+                local group=ERM:GetDB().mountGroups[groupName]
+                return type(group)=="table" and group[mountID]==true
+            end,function()
+                local group=ERM:GetDB().mountGroups[groupName]
+                if type(group)~="table" then return end
+                local _,message=ERM:GroupCommand(group[mountID] and "remove" or "add",groupName,mountID)
+                ERM:Print(message)
+                if ERM.RefreshOptions then ERM:RefreshOptions() end
+            end)
+        end
     end)
 end

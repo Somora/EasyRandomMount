@@ -152,6 +152,15 @@ function ERM:RefreshOptions()
         self.generalPanel.favoriteModeButton:SetText("Favorite mode: " .. ERM:GetFavoriteModeLabel())
     end
 
+    if self.groupsPanel then
+        local prefs = self:GetCharacterPreferences()
+        local map = self:GetCurrentMapID()
+        self.groupsPanel.shuffle:SetChecked(prefs.shuffle == true)
+        self.groupsPanel.preference:SetText("Character: "..(prefs.group or "all")..
+            "   |   Zone "..(map or "unknown")..": "..(map and prefs.zoneGroups[map] or "inherit")..
+            "\nEffective group: "..(self:GetEffectiveGroup() or "all"))
+    end
+
     if self.fallingPanel then
         for index, action in ipairs(db.falling) do
             local row = fallingRows[index]
@@ -470,6 +479,71 @@ blacklistPanel:SetScript("OnShow", function()
     ERM:RefreshOptions()
 end)
 
+local groupsPanel = CreateFrame("Frame")
+groupsPanel.name, groupsPanel.parent = "Mount Groups", "EasyRandomMount"
+ERM.groupsPanel = groupsPanel
+groupsPanel.title = CreateTitle(groupsPanel,"Mount Groups")
+groupsPanel.shuffle = CreateFrame("CheckButton", nil, groupsPanel,"InterfaceOptionsCheckButtonTemplate")
+groupsPanel.shuffle:SetPoint("TOPLEFT",groupsPanel.title,"BOTTOMLEFT",0,-12)
+groupsPanel.shuffle.Text:SetText("Shuffle (use each eligible mount before repeating)")
+groupsPanel.shuffle:SetScript("OnClick",function(self) ERM:SetShuffle(self:GetChecked()) end)
+
+local function groupText(text,x,y,width)
+    local f = groupsPanel:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
+    f:SetPoint("TOPLEFT",x,y); f:SetWidth(width or 530); f:SetJustifyH("LEFT"); f:SetText(text)
+    return f
+end
+groupsPanel.preference = groupText("",18,-86)
+groupText("Groups prefer mounts from the current eligible pool. If none are available, normal mount selection applies.",18,-126)
+groupText("Group name",18,-172,160)
+groupText("Mount ID (group menu or /erm debugjournal)",242,-172,330)
+local function field(x,y,width)
+    local e = CreateFrame("EditBox",nil,groupsPanel,"InputBoxTemplate")
+    e:SetPoint("TOPLEFT",x,y); e:SetSize(width,24); e:SetAutoFocus(false)
+    e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    return e
+end
+groupsPanel.group = field(24,-190,190)
+groupsPanel.mount = field(248,-190,200)
+groupsPanel.status = groupText("",18,-390)
+local function run(action, value, id)
+    local ok,message = ERM:GroupCommand(action,value or groupsPanel.group:GetText(),id or groupsPanel.mount:GetText())
+    groupsPanel.status:SetText(message or "")
+    if action == "list" or action == "show" then ERM:Print(message) end
+    ERM:RefreshOptions()
+    return ok
+end
+local function groupButton(text,x,y,action,value, id)
+    local b = CreateButton(groupsPanel,text,160)
+    b:SetPoint("TOPLEFT",x,y)
+    b:SetScript("OnClick",function() run(action,value,type(id)=="function" and id() or id) end)
+    return b
+end
+groupsPanel.create = groupButton("Create group",18,-228,"create")
+groupsPanel.list = groupButton("List groups",188,-228,"list")
+groupsPanel.show = groupButton("Show members",358,-228,"show")
+groupsPanel.add = groupButton("Add mount ID",18,-258,"add")
+groupsPanel.remove = groupButton("Remove mount ID",188,-258,"remove")
+groupsPanel.addCurrent = groupButton("Add last mount",358,-258,"add",nil,function() return ERM:GetDB().lastMountID or "" end)
+groupsPanel.use = groupButton("Prefer on character",18,-288,"use")
+groupsPanel.clear = groupButton("Clear character",188,-288,"use","clear")
+groupsPanel.zone = groupButton("Prefer in this zone",358,-288,"zone")
+groupsPanel.zoneAll = groupButton("Use all in this zone",18,-318,"zone","all")
+groupsPanel.zoneClear = groupButton("Clear zone",188,-318,"zone","clear")
+groupsPanel.delete = CreateButton(groupsPanel,"Delete group...",160)
+groupsPanel.delete:SetPoint("TOPLEFT",358,-318)
+groupsPanel.delete:SetScript("OnClick",function()
+    local name = groupsPanel.group:GetText()
+    StaticPopupDialogs.EASYRANDOMMOUNT_DELETE_GROUP = {
+        text="Delete the selected mount group? Its saved members will be removed.",
+        button1=OKAY, button2=CANCEL, timeout=0, whileDead=true, hideOnEscape=true,
+        OnAccept=function() run("delete",name) end,
+    }
+    StaticPopup_Show("EASYRANDOMMOUNT_DELETE_GROUP")
+end)
+groupText("Character preferences are local to this character. Zone overrides use the exact current map ID.",18,-355)
+groupsPanel:SetScript("OnShow", function() ERM:RefreshOptions() end)
+
 local function GetCategoryID(category)
     if type(category) == "table" and category.GetID then
         return category:GetID()
@@ -482,10 +556,12 @@ if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterCanva
     local category = Settings.RegisterCanvasLayoutCategory(mainPanel, mainPanel.name, mainPanel.name)
     Settings.RegisterCanvasLayoutSubcategory(category, fallingPanel, fallingPanel.name, fallingPanel.name)
     Settings.RegisterCanvasLayoutSubcategory(category, blacklistPanel, blacklistPanel.name, blacklistPanel.name)
+    Settings.RegisterCanvasLayoutSubcategory(category, groupsPanel, groupsPanel.name, groupsPanel.name)
     Settings.RegisterAddOnCategory(category)
     ERM.settingsCategoryID = GetCategoryID(category)
 elseif InterfaceOptions_AddCategory then
     InterfaceOptions_AddCategory(mainPanel)
     InterfaceOptions_AddCategory(fallingPanel)
     InterfaceOptions_AddCategory(blacklistPanel)
+    InterfaceOptions_AddCategory(groupsPanel)
 end
